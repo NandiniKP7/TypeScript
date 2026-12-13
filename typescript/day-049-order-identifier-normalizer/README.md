@@ -168,3 +168,4 @@ console.log(describe({ channel: "sms", phone: "555-0101" }));        // sms: 555
 - A union can list exact texts such as `"low" | "high"`.
 
 **Next:** open `exercises.md` for today's project and challenges.
+
