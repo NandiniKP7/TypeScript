@@ -21,16 +21,43 @@
 //
 // Data (copy it as real code below):
 //
-//   const texts: string[] = [
-//     '{"name":"Ana","role":"admin","address":{"city":"Oslo"},"phone":"555-0101"}',
-//     '{"name":"Ben","role":"member","address":{"city":"Rome"}}',
-//     '{"name":"Cara","role":"owner","address":{"city":"Lima"}}',
-//     "not json",
-//     '{"name":"Dan","role":"member"}',
-//     '{"name":"","role":"admin","address":{"city":"Kyiv"}}',
-//     '{"name":"Eve","role":"member","address":{"city":"Cairo"},"phone":123}',
-//     "42",
-//   ];
+function namecheck(value: unknown): value is string {
+  return typeof value === "string" && value.trim() != "";
+}
+type Role = "admin" | "member";
+function roleCheck(value:unknown):value is Role
+{
+    return typeof value=="string" && value!=null && value=="admin" || value=="member"
+}
+type Address={"city":string}
+function addresscheck(value: unknown): value is { city: string } {
+  return (
+    typeof value == "object" &&
+    value != null &&
+    "city" in value &&
+    typeof value.city === "string" &&
+    value.city.trim() != ""
+  );
+}
+type contact = { phone?: string };
+function phone(value: unknown): value is contact {
+  if (typeof value !== "object" || value == null) return false;
+  if (!("phone" in value)) return true;
+  return typeof value.phone === "string";
+}
+
+type user={name:string ,role:Role , address:Address, phone?:string}
+const texts: string[] = [
+  '{"name":"Ana","role":"admin","address":{"city":"Oslo"},"phone":"555-0101"}',
+  '{"name":"Ben","role":"member","address":{"city":"Rome"}}',
+  '{"name":"Cara","role":"owner","address":{"city":"Lima"}}',
+  "not json",
+  '{"name":"Dan","role":"member"}',
+  '{"name":"","role":"admin","address":{"city":"Kyiv"}}',
+  '{"name":"Eve","role":"member","address":{"city":"Cairo"},"phone":123}',
+  "42",
+];
+
 //
 // Steps
 // 1. Turn each text into a value without crashing on bad text.
@@ -109,13 +136,21 @@ function shapeSorter(value: unknown): value is Shape {
   );
 }
 // - Write isShape: a non-empty label and a valid center.
-// - Data:
-//     [{ label: "A", center: { x: 1, y: 2 } },
-//      { label: "B", center: { x: 1 } },
-//      { label: "C" },
-//      { label: "D", center: { x: 0, y: 0 } }]
+const Data: unknown[] = [
+  { label: "A", center: { x: 1, y: 2 } },
+  { label: "B", center: { x: 1 } },
+  { label: "C" },
+  { label: "D", center: { x: 0, y: 0 } },
+];
 // - For each value print ok or bad.
 //
+for (const p of Data) {
+  if (shapeSorter(p)) {
+    console.log("ok");
+  } else {
+    console.log("bad");
+  }
+}
 // Expected output:
 // ok
 // bad
@@ -131,6 +166,12 @@ function shapeSorter(value: unknown): value is Shape {
 //
 // Rules
 // - Write isNameList(value: unknown): value is string[]
+function isString(value: unknown): value is string {
+  return typeof value === "string" && value.trim() != "";
+}
+function isNameList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isString);
+}
 // - True for a list where every item is a non-empty text.
 // - Print the result for ["a", "b"], ["a", ""], "a" and [].
 //
