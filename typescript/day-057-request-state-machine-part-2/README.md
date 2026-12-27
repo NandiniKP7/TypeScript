@@ -1,156 +1,485 @@
-# Day 57: Discriminated Unions (Part 2): Safe State Variants
+# Day 57: The Parcel That Can't Be Lost 📦 — Discriminated Unions (Part 2): Safe State Variants
 
-**Project today:** Request state machine, part 2 (see `exercises.md`)
-**Time:** 15 minutes reading, then practice
+**Time:** 20 minutes. Create `day57.ts` and code along. Run it with `npx tsx day57.ts`. To see compile errors, run `npx tsc --noEmit --strict day57.ts`.
 
-## What you will learn
-- Why separate variants make impossible states impossible
-- Naming each variant and using one variant as a parameter type
-- Functions that move from one state to the next (transitions)
-- Filtering and counting variants
+## What you are learning today, and why
 
-Create `day57.ts` and run it with `npx tsx day57.ts`. To see compile errors, run `npx tsc --noEmit --strict day57.ts`.
+**Concept:** a request, parcel or order is always in **one** state, and each state carries only its own data. You describe that with a union of small types, then write functions that move from one state to the next (transitions).
+
+**Why it matters at work:** with one loose type, your program can hold impossible things, like "loading, with data, and failed" at once. With one type per state, those combinations cannot be written, and every function knows which fields it can trust.
 
 ---
 
-**1. The problem: a type that allows impossible states**
+## The story
 
-Here a request is described with optional properties.
+You work at a parcel company. A parcel is always in exactly one of these states:
+
+- `packed`: has a list of items
+- `shipped`: has a carrier name
+- `delivered`: has the name of who signed for it
+- `returned`: has a reason
+
+---
+
+## The problem: one loose type
+
+The first idea is one type with optional fields:
 
 ```ts
-type Loose = { loading: boolean; data?: string[]; error?: string };
+type Loose = {
+  status: string;
+  items?: string[];
+  carrier?: string;
+  signedBy?: string;
+  reason?: string;
+};
 
-const impossible: Loose = { loading: true, data: ["a"], error: "failed" };
-console.log(impossible);   // { loading: true, data: [ 'a' ], error: 'failed' }
+const impossible: Loose = {
+  status: "delivered",
+  items: ["book"],
+  reason: "wrong address",
+};
+
+console.log(impossible);
+// { status: 'delivered', items: [ 'book' ], reason: 'wrong address' }
 ```
 
-This object says the request is loading, has data and has failed, all at once. The compiler accepts it, and every function that reads it must guess which fields to trust.
+The parcel says it is delivered, has items, and has a return reason. TypeScript accepts it. Every function that reads it has to guess which fields to trust.
 
 ---
 
-**2. The fix: one variant for each state**
+## The fix: one type for each state
 
-With a discriminated union, each state is its own object type. It has only the data that makes sense for that state.
+Give each state its own type, with only the fields that belong to it. One field per line makes it easy to read:
 
 ```ts
-type IdleState = { status: "idle" };
-type LoadingState = { status: "loading" };
-type SuccessState = { status: "success"; items: string[] };
-type ErrorState = { status: "error"; message: string };
+type PackedParcel = {
+  status: "packed";
+  items: string[];
+};
 
-type RequestState = IdleState | LoadingState | SuccessState | ErrorState;
+type ShippedParcel = {
+  status: "shipped";
+  carrier: string;
+};
+
+type DeliveredParcel = {
+  status: "delivered";
+  signedBy: string;
+};
+
+type ReturnedParcel = {
+  status: "returned";
+  reason: string;
+};
+
+type Parcel = PackedParcel | ShippedParcel | DeliveredParcel | ReturnedParcel;
 ```
 
-A state with `status: "loading"` cannot have `items` or `message`. A state with `status: "success"` must have `items`. The impossible combinations cannot be written.
+Now `{ status: "delivered", reason: "x" }` is a compile error. The impossible parcel cannot be written.
+
+The word in `status` is the **label** of the variant. Checking it tells TypeScript which variant you are holding.
 
 ---
 
-**3. A named variant as a parameter type**
+## A function that needs one specific variant
 
-When a function only makes sense for one variant, ask for that variant. The caller must narrow first.
+When a function only makes sense for one state, ask for that variant as the parameter type. The caller has to check the status first.
 
 ```ts
-function showItems(state: SuccessState): string {
-  return state.items.join(", ");
+type PackedParcel = {
+  status: "packed";
+  items: string[];
+};
+
+type ShippedParcel = {
+  status: "shipped";
+  carrier: string;
+};
+
+type Parcel = PackedParcel | ShippedParcel;
+
+function itemText(parcel: PackedParcel): string {
+  return parcel.items.join(", ");
 }
 
-const current: RequestState = { status: "success", items: ["a", "b"] };
-if (current.status === "success") {
-  console.log(showItems(current));   // a, b
-}
-```
-
-Without the `if`, `showItems(current)` is an error, because `current` could be any of the four.
-
----
-
-**4. Transitions: from one state to the next**
-
-A **transition** is a function that takes the current state and returns the next state. Its return type is the whole union, because the next state can be any variant.
-
-```ts
-function start(state: RequestState): RequestState {
-  if (state.status === "idle" || state.status === "error") {
-    return { status: "loading" };
+function describe(parcel: Parcel): string {
+  if (parcel.status === "packed") {
+    return itemText(parcel);
   }
-  return state;
+  return "no items";
 }
 
-console.log(start({ status: "idle" }));                    // { status: 'loading' }
-console.log(start({ status: "error", message: "x" }));     // { status: 'loading' }
+console.log(describe({ status: "packed", items: ["book", "pen"] }));   // book, pen
+console.log(describe({ status: "shipped", carrier: "Speedy" }));      // no items
 ```
 
-The rule here: a request can start from `idle` or from `error` (a retry). In every other state, nothing changes.
+Without the `if`, `itemText(parcel)` is an error, because `parcel` could also be a `ShippedParcel`.
 
 ---
 
-**5. Ignoring a transition that does not apply**
+## Turn a state into text: `label`
 
-Returning the same `state` object means "no change". You can detect that with `===`, which compares whether two names point to the exact same object.
+`label` takes any parcel and returns one short text. Check the status, then use that state's own fields.
+
+- `list.length` is how many items are in a list.
+- `list.join(", ")` glues the items into one text.
+
+**Input:** a `Parcel`. **Output:** a `string`.
+
+| Input | Output |
+|---|---|
+| `{ status: "packed", items: ["book", "pen"] }` | `packed (2 items)` |
+| `{ status: "returned", reason: "wrong address" }` | `returned (wrong address)` |
+| `{ status: "shipped", carrier: "Speedy" }` | `shipped` |
 
 ```ts
-const same: RequestState = { status: "success", items: [] };
-console.log(start(same) === same);   // true   (nothing changed)
-```
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
 
-Each transition checks the current state and gives back either a new variant or the same object. The rules about what may follow what are written in one place.
+function label(parcel: Parcel): string {
+  if (parcel.status === "packed") {
+    return `packed (${parcel.items.length} items)`;
+  } else if (parcel.status === "returned") {
+    return `returned (${parcel.reason})`;
+  } else {
+    return parcel.status;   // shipped or delivered: just the word
+  }
+}
+
+console.log(label({ status: "packed", items: ["book", "pen"] }));       // packed (2 items)
+console.log(label({ status: "returned", reason: "wrong address" }));    // returned (wrong address)
+console.log(label({ status: "shipped", carrier: "Speedy" }));          // shipped
+```
 
 ---
 
-**6. Filter variants with an inline guard**
+## Moves: from one state to the next
 
-You can write a guard directly inside `filter`. The result is a list of one variant.
+A **move** (a *transition*) is a function that takes the current parcel and returns the next parcel. Its return type is the **whole** `Parcel`, because the next state can be any variant.
+
+Each move has one rule: which statuses it accepts. For every other status, it returns **the same object it received**, which means "nothing changed".
 
 ```ts
-const list: RequestState[] = [
-  { status: "loading" },
-  { status: "success", items: ["a"] },
-  { status: "error", message: "m" },
-  { status: "success", items: ["b", "c"] },
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
+
+function ship(parcel: Parcel): Parcel {
+  if (parcel.status === "packed" || parcel.status === "returned") {
+    return { status: "shipped", carrier: "Speedy" };
+  }
+  return parcel;   // not allowed from this state: same object back
+}
+
+function deliver(parcel: Parcel, signedBy: string): Parcel {
+  if (parcel.status === "shipped") {
+    return { status: "delivered", signedBy: signedBy };
+  }
+  return parcel;
+}
+
+function sendBack(parcel: Parcel, reason: string): Parcel {
+  if (parcel.status === "shipped") {
+    return { status: "returned", reason: reason };
+  }
+  return parcel;
+}
+
+const packed: Parcel = { status: "packed", items: ["book"] };
+console.log(ship(packed));                       // { status: 'shipped', carrier: 'Speedy' }
+console.log(deliver(packed, "Ana") === packed);  // true  (not allowed: same object back)
+console.log(sendBack(ship(packed), "damaged"));  // { status: 'returned', reason: 'damaged' }
+```
+
+`===` between two objects asks: *are these the exact same object?* So `deliver(packed, "Ana") === packed` is `true` only because the move returned what it received.
+
+`ship` accepts two statuses (`packed` or `returned`) with `||`. `deliver` and `sendBack` accept one, and take an extra value (`signedBy`, `reason`) to put in the new state.
+
+---
+
+## Print one line per move: the `step` helper
+
+Without a helper, every move needs the same three lines of printing:
+
+```ts
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
+
+function label(parcel: Parcel): string {
+  if (parcel.status === "packed") {
+    return `packed (${parcel.items.length} items)`;
+  } else if (parcel.status === "returned") {
+    return `returned (${parcel.reason})`;
+  } else {
+    return parcel.status;
+  }
+}
+
+function ship(parcel: Parcel): Parcel {
+  if (parcel.status === "packed" || parcel.status === "returned") {
+    return { status: "shipped", carrier: "Speedy" };
+  }
+  return parcel;
+}
+
+const before: Parcel = { status: "packed", items: ["book", "pen"] };
+const after = ship(before);
+console.log("ship: " + label(before) + " -> " + label(after));
+// ship: packed (2 items) -> shipped
+```
+
+Repeat that for 8 moves and you copy the same line 8 times. So write the printing **once**, in a helper called `step`.
+
+`step` does **not** decide anything. The move function decides. `step` only does two jobs:
+
+1. It **prints** one line: `<name>: <before> -> <after>`, and adds ` (ignored)` when `after` is the very same object as `before`.
+2. It **returns** `after`, so you can save the result.
+
+```ts
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
+
+function label(parcel: Parcel): string {
+  if (parcel.status === "packed") {
+    return `packed (${parcel.items.length} items)`;
+  } else if (parcel.status === "returned") {
+    return `returned (${parcel.reason})`;
+  } else {
+    return parcel.status;
+  }
+}
+
+function ship(parcel: Parcel): Parcel {
+  if (parcel.status === "packed" || parcel.status === "returned") {
+    return { status: "shipped", carrier: "Speedy" };
+  }
+  return parcel;
+}
+
+function step(name: string, before: Parcel, after: Parcel): Parcel {
+  const ignored = after === before ? " (ignored)" : "";
+  console.log(`${name}: ${label(before)} -> ${label(after)}${ignored}`);
+  return after;
+}
+
+let parcel: Parcel = { status: "packed", items: ["book", "pen"] };
+parcel = step("ship", parcel, ship(parcel));
+// ship: packed (2 items) -> shipped
+parcel = step("ship", parcel, ship(parcel));
+// ship: shipped -> shipped (ignored)
+```
+
+Read `parcel = step("ship", parcel, ship(parcel));` from the inside out:
+1. `ship(parcel)` works out the next state.
+2. `step(...)` prints the line and hands that next state back.
+3. `parcel = ...` saves it, so the next move starts from the new state.
+
+---
+
+## Run a whole sequence
+
+Because each `step` saves the result back, you can run a story one move at a time:
+
+```ts
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
+
+function label(parcel: Parcel): string {
+  if (parcel.status === "packed") {
+    return `packed (${parcel.items.length} items)`;
+  } else if (parcel.status === "returned") {
+    return `returned (${parcel.reason})`;
+  } else {
+    return parcel.status;
+  }
+}
+
+function ship(parcel: Parcel): Parcel {
+  if (parcel.status === "packed" || parcel.status === "returned") {
+    return { status: "shipped", carrier: "Speedy" };
+  }
+  return parcel;
+}
+
+function deliver(parcel: Parcel, signedBy: string): Parcel {
+  if (parcel.status === "shipped") {
+    return { status: "delivered", signedBy: signedBy };
+  }
+  return parcel;
+}
+
+function step(name: string, before: Parcel, after: Parcel): Parcel {
+  const ignored = after === before ? " (ignored)" : "";
+  console.log(`${name}: ${label(before)} -> ${label(after)}${ignored}`);
+  return after;
+}
+
+let parcel: Parcel = { status: "packed", items: ["book", "pen"] };
+parcel = step("deliver", parcel, deliver(parcel, "Ana"));
+parcel = step("ship", parcel, ship(parcel));
+parcel = step("deliver", parcel, deliver(parcel, "Ana"));
+console.log("---");
+console.log(`Final: ${label(parcel)}`);
+// deliver: packed (2 items) -> packed (2 items) (ignored)
+// ship: packed (2 items) -> shipped
+// deliver: shipped -> delivered
+// ---
+// Final: delivered
+```
+
+The first `deliver` is ignored: a parcel cannot be delivered before it is shipped.
+
+---
+
+## Pick out one variant from a list
+
+You can write a small guard right inside `filter`. Read `(p): p is ReturnedParcel => ...` as: "keep `p` if this is true, and treat the kept ones as `ReturnedParcel`".
+
+```ts
+type ReturnedParcel = {
+  status: "returned";
+  reason: string;
+};
+
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | ReturnedParcel;
+
+const list: Parcel[] = [
+  { status: "shipped", carrier: "Speedy" },
+  { status: "returned", reason: "wrong address" },
+  { status: "packed", items: ["pen"] },
+  { status: "returned", reason: "damaged" },
 ];
 
-const successes = list.filter((item): item is SuccessState => item.status === "success");
-console.log(successes.length);      // 2
-console.log(successes[1].items);    // [ 'b', 'c' ]
+const returned = list.filter((p): p is ReturnedParcel => p.status === "returned");
+console.log(returned.length);   // 2
+
+const reasons = returned.map((p) => p.reason);
+console.log(reasons.join(", "));   // wrong address, damaged
 ```
 
-Read `(item): item is SuccessState => ...` as a small guard function. `successes` is a `SuccessState[]`.
+`returned` is a `ReturnedParcel[]`, so `p.reason` is safe.
 
 ---
 
-**7. Count by status**
+## Count how many of each status
+
+One counter for each status, and one `if / else if` chain inside a loop:
 
 ```ts
-let loadingCount = 0;
-let errorCount = 0;
-for (const item of list) {
-  if (item.status === "loading") {
-    loadingCount++;
-  } else if (item.status === "error") {
-    errorCount++;
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | { status: "shipped"; carrier: string }
+  | { status: "delivered"; signedBy: string }
+  | { status: "returned"; reason: string };
+
+const list: Parcel[] = [
+  { status: "shipped", carrier: "Speedy" },
+  { status: "returned", reason: "wrong address" },
+  { status: "packed", items: ["pen"] },
+  { status: "returned", reason: "damaged" },
+];
+
+let packed = 0;
+let shipped = 0;
+let delivered = 0;
+let returned = 0;
+for (const parcel of list) {
+  if (parcel.status === "packed") {
+    packed++;
+  } else if (parcel.status === "shipped") {
+    shipped++;
+  } else if (parcel.status === "delivered") {
+    delivered++;
+  } else {
+    returned++;
   }
 }
-console.log(loadingCount, errorCount);   // 1 1
+
+console.log(`packed: ${packed}, shipped: ${shipped}, delivered: ${delivered}, returned: ${returned}`);
+// packed: 1, shipped: 1, delivered: 0, returned: 2
 ```
+
+`packed++` means "add 1 to `packed`".
 
 ---
 
-**8. Watch out: variants are not interchangeable**
+## Loop, check, then call a helper that needs one variant
+
+Put two earlier ideas together: a helper that needs one specific variant, and a loop that checks the status before calling it. Here the helper describes a shipped parcel, and the loop collects the answer for every shipped parcel.
 
 ```ts
-const e: ErrorState = { status: "error", message: "bad" };
-const bad: SuccessState = e;   // ERROR
-```
+type ShippedParcel = {
+  status: "shipped";
+  carrier: string;
+};
 
-The compiler says: `Property 'items' is missing in type 'ErrorState' but required in type 'SuccessState'.`
+type Parcel =
+  | { status: "packed"; items: string[] }
+  | ShippedParcel
+  | { status: "returned"; reason: string };
+
+function carrierText(parcel: ShippedParcel): string {
+  return `via ${parcel.carrier}`;
+}
+
+const list: Parcel[] = [
+  { status: "shipped", carrier: "Speedy" },
+  { status: "packed", items: ["pen"] },
+  { status: "shipped", carrier: "Rocket" },
+];
+
+const texts: string[] = [];
+for (const parcel of list) {
+  if (parcel.status === "shipped") {
+    texts.push(carrierText(parcel));   // safe: parcel is a ShippedParcel here
+  }
+}
+console.log(texts.join(" | "));   // via Speedy | via Rocket
+```
 
 ---
 
-**Recap**
-- Separate variants carry only their own data, so impossible states cannot be written.
-- Name each variant with `type`, then combine them in a union.
-- A parameter can ask for one named variant, and the caller narrows first.
-- A transition takes the current state and returns a `RequestState`.
-- `filter` with `(item): item is SuccessState => ...` gives a list of one variant.
+## Watch out: variants are not interchangeable
 
-**Next:** open `exercises.md` for today's project and challenges.
+```ts
+type ShippedParcel = {
+  status: "shipped";
+  carrier: string;
+};
+
+type ReturnedParcel = {
+  status: "returned";
+  reason: string;
+};
+
+const r: ReturnedParcel = { status: "returned", reason: "damaged" };
+const bad: ShippedParcel = r;   // ERROR
+```
+
+The compiler says: `Property 'carrier' is missing in type 'ReturnedParcel' but required in type 'ShippedParcel'.`
+
+---
+
+## Your turn 🎯
+
+Open `exercises.md`. Same ideas with requests (idle, loading, success, error) instead of parcels. Run after every requirement. When something goes red, read the error: it names the exact problem.
+
+**Remember:** one type per state means impossible states cannot be written. A move checks the current state and returns either a new state or the **same object** (nothing changed).
