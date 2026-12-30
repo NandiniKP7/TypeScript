@@ -30,6 +30,44 @@ const states: RequestState[] = [
   { status: "error", message: "server not found" },
 ];
 //
+function describeState(st: RequestState): string {
+  if (st.status == "idle") {
+    return st.status + ":" + "idle: nothing requested yet";
+  } else if (st.status == "loading") {
+    return st.status + ":" + "loading: please wait";
+  } else if (st.status == "success") {
+    return st.status + ":" + "success:" + st.items.length + "items" +st.items;
+  } else if (st.status == "error") {
+    return "Error:" + st.message;
+  }
+  return "0";
+}
+
+function showSpinner(st:RequestState):boolean
+{
+ if(st.status==="loading")
+ {
+  return true
+ }
+ return false
+}
+let spinnercount=0
+let ItemsCount=0
+for(const st of states)
+{
+    console.log(describeState(st))
+    if(showSpinner(st)==true)
+    {
+        spinnercount++
+    }
+    if(st.status=="success")
+    {
+        ItemsCount=ItemsCount+st.items.length
+    }
+
+}
+console.log("Spinners needed:",spinnercount)
+console.log("Items Shown",ItemsCount)
 // Steps
 // 1. Write a function describe that turns one state into one line:
 //      idle:     idle: nothing requested yet
@@ -69,19 +107,22 @@ type doorclose = { state: "closed" };
 type Door = doorOpen | doorclose;
 function describe(door: Door): string {
   if (door.state === "open") {
-    return "open door of "+door.width
+    return "open door of " + door.width;
   }
-  return "closed door"
+  return "closed door";
 }
 //   "open <width> cm" or "closed".
 // - Print the result for an open door of width 80, a closed door,
 //   and an open door of width 120.
 //
 // Expected output:
-// open 80 cm
-// closed
+const d: Door = { state: "open", width: 80 };
+console.log(describe(d));
+const e: Door = { state: "closed" };
+console.log(describe(e));
 // open 120 cm
-
+const f: Door = { state: "open", width: 120 };
+console.log(describe(f));
 // TODO: your code here
 
 // ============================================================
@@ -97,14 +138,33 @@ function describe(door: Door): string {
 // - Write area(shape: Shape): number. Use 3 for pi, so a circle
 //   is radius * radius * 3.
 // - Data:
-//     const shapes: Shape[] = [
-//       { kind: "circle", radius: 2 },
-//       { kind: "rectangle", width: 3, height: 5 },
-//       { kind: "square", side: 4 },
-//     ];
+const shapes: Shape[] = [
+  { kind: "circle", radius: 2 },
+  { kind: "rectangle", width: 3, height: 5 },
+  { kind: "square", side: 4 },
+];
 // - Print one line per shape: <kind>: <area>
 // - Then print the total area.
 //
+type circle = { kind: "circle"; radius: number };
+type rectangle = { kind: "rectangle"; width: number; height: number };
+type square = { kind: "square"; side: number };
+
+type Shape = circle | rectangle | square;
+
+function area(sh: Shape): number {
+  if (sh.kind == "circle") {
+    return sh.radius * sh.radius * 3;
+  } else if (sh.kind == "rectangle") {
+    return sh.width * sh.height;
+  }
+  return sh.side * sh.side;
+}
+let total = 0;
+for (const sh of shapes) {
+  console.log(sh.kind + ":" + area(sh));
+  total = total + area(sh);
+}
 // Expected output:
 // circle: 12
 // rectangle: 15
